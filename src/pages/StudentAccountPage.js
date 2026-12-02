@@ -4,6 +4,7 @@ import { useStudentGuard } from '../utils/hooks/useAuthGuard';
 import { useAuth } from '../components/contexts/AuthContext';
 import { apiGet } from '../utils/api';
 import { COLOR_MODES, readColorMode, writeColorMode } from '../utils/studentColorMode';
+import useBrowserNotifications from '../utils/hooks/useBrowserNotifications';
 import CertificateList from '../components/CertificateList';
 
 const ColorModePicker = ({ colorMode, onChange }) => {
@@ -103,7 +104,16 @@ const StudentAccountPage = () => {
   const [colorMode, setColorMode] = useState(readColorMode);
   const [tokenCopied, setTokenCopied] = useState(false);
   const [tokenCopyFailed, setTokenCopyFailed] = useState(false);
+  const [notificationBusy, setNotificationBusy] = useState(false);
+  const [notificationMessage, setNotificationMessage] = useState('');
   const copyTimer = useRef(null);
+  const {
+    isSupported: notificationSupported,
+    permission: notificationPermission,
+    enabled: notificationEnabled,
+    enableNotifications,
+    disableNotifications,
+  } = useBrowserNotifications();
 
   useEffect(() => {
     let cancelled = false;
@@ -152,6 +162,32 @@ const StudentAccountPage = () => {
 
   const handleColorMode = (mode) => {
     setColorMode(writeColorMode(mode));
+  };
+
+  const handleEnablePcNotification = async () => {
+    setNotificationBusy(true);
+    setNotificationMessage('');
+    try {
+      const result = await enableNotifications();
+      if (result.permission !== 'granted') {
+        setNotificationMessage('通知を有効にするには、ブラウザのサイト設定から許可してください。');
+      }
+    } finally {
+      setNotificationBusy(false);
+    }
+  };
+
+  const handleDisablePcNotification = async () => {
+    setNotificationBusy(true);
+    setNotificationMessage('');
+    try {
+      const result = await disableNotifications();
+      if (!result.success) {
+        setNotificationMessage('通知を止められませんでした。もう一度試してください。');
+      }
+    } finally {
+      setNotificationBusy(false);
+    }
   };
 
   const copyLoginToken = async () => {
@@ -208,6 +244,13 @@ const StudentAccountPage = () => {
     ? `${currentUser.instructorName}指導員`
     : '未設定';
   const currentMode = COLOR_MODES.find((mode) => mode.id === colorMode) || COLOR_MODES[0];
+  const notificationStatus = !notificationSupported
+    ? '利用できません'
+    : notificationPermission === 'denied'
+      ? 'ブロック中'
+      : notificationEnabled
+        ? '受け取る'
+        : '受け取らない';
 
   return (
     <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex flex-col">
@@ -350,6 +393,63 @@ const StudentAccountPage = () => {
                   このブラウザに保存します。サーバーには保存しません。
                 </p>
                 <ColorModePicker colorMode={colorMode} onChange={handleColorMode} />
+              </div>
+            </details>
+          </section>
+
+          <section className="mt-8">
+            <details className="group rounded-xl border border-gray-200 [&:not([open])>:not(summary)]:hidden">
+              <summary className="cursor-pointer list-none px-4 py-3 flex items-center justify-between gap-4 [&::-webkit-details-marker]:hidden">
+                <span className="text-lg font-bold text-gray-800">
+                  PC通知
+                  <span className="ml-3 text-sm font-medium text-gray-500">
+                    {notificationStatus}
+                  </span>
+                </span>
+                <span aria-hidden="true" className="text-sm text-gray-500 group-open:hidden">開く</span>
+                <span aria-hidden="true" className="hidden text-sm text-gray-500 group-open:inline">閉じる</span>
+              </summary>
+              <div className="px-4 pb-4">
+                <p className="mb-4 text-sm text-gray-500">
+                  新着メッセージを、このパソコンの通知で受け取ります。設定はこのブラウザに保存します。
+                </p>
+                {!notificationSupported && (
+                  <p className="text-sm text-gray-600">このブラウザではPC通知を利用できません。</p>
+                )}
+                {notificationSupported && notificationPermission === 'denied' && (
+                  <p className="text-sm text-gray-600">
+                    ブラウザで通知がブロックされています。受け取るには、ブラウザのサイト設定から通知を許可してください。
+                  </p>
+                )}
+                {notificationSupported && notificationPermission !== 'denied' && (
+                  notificationEnabled ? (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                      onClick={handleDisablePcNotification}
+                      disabled={notificationBusy}
+                    >
+                      {notificationBusy ? '処理しています...' : '通知を止める'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
+                      onClick={handleEnablePcNotification}
+                      disabled={notificationBusy}
+                    >
+                      {notificationBusy ? '処理しています...' : '通知を有効にする'}
+                    </button>
+                  )
+                )}
+                {notificationEnabled && (
+                  <p className="mt-3 text-sm text-gray-500">
+                    通知を止めると、このブラウザでは Study Sphere からのPC通知を出しません。ブラウザの許可設定はそのまま残ります。
+                  </p>
+                )}
+                {notificationMessage && (
+                  <p className="mt-3 text-sm text-red-600">{notificationMessage}</p>
+                )}
               </div>
             </details>
           </section>

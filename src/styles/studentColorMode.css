@@ -185,6 +185,26 @@ html[data-student-color] .student-shell .hover\:bg-blue-50:hover {
   background-color: var(--ss-inset);
 }
 
+.ss-correct {
+  background-color: var(--ss-correct);
+  color: var(--ss-correct-ink);
+  border-color: var(--ss-correct-line);
+}
+
+.ss-wrong {
+  background-color: var(--ss-wrong);
+  color: var(--ss-wrong-ink);
+  border-color: var(--ss-wrong-line);
+}
+
+.ss-correct-ink {
+  color: var(--ss-correct-mark);
+}
+
+.ss-wrong-ink {
+  color: var(--ss-wrong-mark);
+}
+
 html[data-student-color] .student-mode-option {
   background-color: var(--ss-inset);
   border-color: var(--ss-line);

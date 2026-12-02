@@ -4,6 +4,9 @@ import { useStudentGuard } from '../utils/hooks/useAuthGuard';
 import { useAuth } from '../components/contexts/AuthContext';
 import { fetchStudentCourses, fetchStudentLessons } from '../utils/studentApi';
 import { API_BASE_URL } from '../config/apiConfig';
+import ExamResultListModal from '../components/student/ExamResultListModal';
+import ExamResultDetailModal from '../components/student/ExamResultDetailModal';
+import AssignmentConfirmModal from '../components/student/AssignmentConfirmModal';
 
 const authHeaders = () => ({
   Authorization: `Bearer ${localStorage.getItem('accessToken')}`,
@@ -46,16 +49,21 @@ const lessonStatus = (lesson) => {
   return { id: 'not_started', label: '未受講', className: 'bg-white text-gray-600' };
 };
 
+const isFlagOn = (value) => value === 1 || value === true || value === '1';
+
+const hasAssignment = (lesson) => isFlagOn(lesson.has_assignment);
+
+const hasSubmittedAssignment = (lesson) => {
+  if (!hasAssignment(lesson)) return false;
+  return isFlagOn(lesson.assignment_submitted)
+    || isFlagOn(lesson.assignment_approved)
+    || Boolean(lesson.assignment_submitted_at);
+};
+
 const assignmentLabel = (lesson) => {
-  const hasAssignment = lesson.has_assignment === 1 || lesson.has_assignment === true;
-  if (!hasAssignment) return '';
-  const approved = lesson.assignment_approved === 1
-    || lesson.assignment_approved === true
-    || lesson.instructor_approved === 1
-    || lesson.instructor_approved === true;
-  if (approved) return '課題 承認済';
-  const submitted = lesson.assignment_submitted === 1 || lesson.assignment_submitted === true;
-  if (submitted) return '課題 提出済';
+  if (!hasAssignment(lesson)) return '';
+  if (isFlagOn(lesson.assignment_approved) || isFlagOn(lesson.instructor_approved)) return '課題 承認済';
+  if (isFlagOn(lesson.assignment_submitted)) return '課題 提出済';
   if (lesson.assignment_submitted_at) return '課題 再提出';
   return '課題 未提出';
 };
@@ -77,6 +85,13 @@ const StudentCurriculumPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [openingLessonId, setOpeningLessonId] = useState(null);
+  const [examListOpen, setExamListOpen] = useState(false);
+  const [examDetailOpen, setExamDetailOpen] = useState(false);
+  const [examLesson, setExamLesson] = useState(null);
+  const [examResultKey, setExamResultKey] = useState(null);
+  const [examAvailability, setExamAvailability] = useState({});
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
+  const [assignmentLesson, setAssignmentLesson] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -166,6 +181,34 @@ const StudentCurriculumPage = () => {
     };
   }, [currentUser?.id, courseId]);
 
+  useEffect(() => {
+    if (lessons.length === 0) {
+      setExamAvailability({});
+      return undefined;
+    }
+    let cancelled = false;
+    setExamAvailability(Object.fromEntries(lessons.map((lesson) => [lesson.id, 'loading'])));
+    Promise.all(lessons.map(async (lesson) => {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/test/learning/exam-results/${lesson.id}`,
+          { headers: authHeaders() }
+        );
+        const data = response.ok ? await response.json() : { success: false };
+        const count = Array.isArray(data.data) ? data.data.length : 0;
+        return [lesson.id, data.success ? (count > 0 ? 'yes' : 'no') : 'error'];
+      } catch (availabilityError) {
+        console.error('テスト結果の有無を確認できませんでした:', availabilityError);
+        return [lesson.id, 'error'];
+      }
+    })).then((entries) => {
+      if (!cancelled) setExamAvailability(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lessons]);
+
   const openLesson = async (lesson) => {
     setOpeningLessonId(lesson.id);
     try {
@@ -184,6 +227,27 @@ const StudentCurriculumPage = () => {
       console.warn('進捗の更新に失敗しました（遷移は継続）:', updateError);
     }
     navigate(`/student/enhanced-learning?course=${courseId}&lesson=${lesson.id}`);
+  };
+
+  const openExamResults = (lesson) => {
+    setExamLesson(lesson);
+    setExamListOpen(true);
+  };
+
+  const openAssignmentConfirm = (lesson) => {
+    setAssignmentLesson(lesson);
+    setAssignmentOpen(true);
+  };
+
+  const openExamDetail = (result) => {
+    setExamResultKey(result.key);
+    setExamListOpen(false);
+    setExamDetailOpen(true);
+  };
+
+  const closeExamDetail = () => {
+    setExamDetailOpen(false);
+    setExamListOpen(true);
   };
 
   const handleLogout = () => {
@@ -302,6 +366,21 @@ const StudentCurriculumPage = () => {
                 <ol className="mt-6 space-y-4">
                   {lessons.map((lesson) => {
                     const isResume = Number(lesson.id) === Number(resumeLessonId);
+                    const examState = examAvailability[lesson.id] || 'loading';
+                    const examEnabled = examState === 'yes';
+                    const assignmentEnabled = hasSubmittedAssignment(lesson);
+                    const assignmentTitle = !hasAssignment(lesson)
+                      ? '課題はありません'
+                      : assignmentEnabled
+                        ? '提出した課題を確認'
+                        : '課題は提出されていません';
+                    const examTitle = examState === 'yes'
+                      ? 'テスト結果を見る'
+                      : examState === 'no'
+                        ? 'テスト結果はありません'
+                        : examState === 'error'
+                          ? 'テスト結果を確認できませんでした'
+                          : 'テスト結果を確認しています';
                     const details = [
                       lesson.duration ? `所要時間 ${lesson.duration}` : '',
                       assignmentLabel(lesson),
@@ -333,16 +412,44 @@ const StudentCurriculumPage = () => {
                               </p>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            className="shrink-0 self-start px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-60"
-                            disabled={openingLessonId === lesson.id}
-                            onClick={() => openLesson(lesson)}
-                          >
-                            {openingLessonId === lesson.id
-                              ? '移動しています...'
-                              : actionLabel(lesson.progressStatus, isResume)}
-                          </button>
+                          <div className="flex shrink-0 flex-wrap gap-2 self-start">
+                            <button
+                              type="button"
+                              className="px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-60"
+                              disabled={openingLessonId === lesson.id}
+                              onClick={() => openLesson(lesson)}
+                            >
+                              {openingLessonId === lesson.id
+                                ? '移動しています...'
+                                : actionLabel(lesson.progressStatus, isResume)}
+                            </button>
+                            <button
+                              type="button"
+                              className={`rounded-lg border px-4 py-2 text-sm font-medium ${
+                                examEnabled
+                                  ? 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'
+                                  : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'
+                              }`}
+                              onClick={() => openExamResults(lesson)}
+                              disabled={!examEnabled}
+                              title={examTitle}
+                            >
+                              テスト結果
+                            </button>
+                            <button
+                              type="button"
+                              className={`rounded-lg border px-4 py-2 text-sm font-medium ${
+                                assignmentEnabled
+                                  ? 'border-gray-200 bg-white text-gray-800 hover:bg-gray-50'
+                                  : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'
+                              }`}
+                              onClick={() => openAssignmentConfirm(lesson)}
+                              disabled={!assignmentEnabled}
+                              title={assignmentTitle}
+                            >
+                              課題確認
+                            </button>
+                          </div>
                         </div>
                         {details.length > 0 && (
                           <p className="mt-3 flex flex-wrap gap-4 text-sm text-gray-800">
@@ -376,6 +483,23 @@ const StudentCurriculumPage = () => {
           )}
         </section>
       </main>
+      <ExamResultListModal
+        isOpen={examListOpen}
+        onClose={() => setExamListOpen(false)}
+        lesson={examLesson}
+        onViewDetail={openExamDetail}
+      />
+      <ExamResultDetailModal
+        isOpen={examDetailOpen}
+        onClose={closeExamDetail}
+        resultKey={examResultKey}
+        lesson={examLesson}
+      />
+      <AssignmentConfirmModal
+        isOpen={assignmentOpen}
+        onClose={() => setAssignmentOpen(false)}
+        lesson={assignmentLesson}
+      />
     </div>
   );
 };

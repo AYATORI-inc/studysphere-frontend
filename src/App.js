@@ -32,8 +32,7 @@ import SSOLoginPage from './pages/SSOLoginPage';
 import SSODispatcherPage from './pages/SSODispatcherPage';
 import { EnhancedLearningPageRefactored } from './components/learning';
 import TestPage from './pages/TestPage';
-import SectionTestPage from './pages/SectionTestPage';
-import LessonTestPage from './pages/LessonTestPage';
+import StudentSectionTestPage from './pages/StudentSectionTestPage';
 import TestResultPage from './pages/TestResultPage';
 import CertificatePage from './pages/CertificatePage';
 import HomeSupportUserDetailPage from './pages/HomeSupportUserDetailPage';
@@ -171,8 +170,8 @@ function App() {
             <Route path="/student/old-enhanced-learning" element={<EnhancedLearningPageRefactored />} />
             {/* 学習効果テスト関連 */}
             <Route path="/student/test" element={<TestPage />} />
-            <Route path="/student/section-test" element={<SectionTestPage />} />
-            <Route path="/student/lesson-test" element={<LessonTestPage />} />
+            <Route path="/student/section-test" element={<StudentSectionTestPage />} />
+            <Route path="/student/lesson-test" element={<StudentSectionTestPage variant="lesson" />} />
             <Route path="/student/test-result" element={<TestResultPage />} />
             <Route path="/student/certificate" element={<CertificatePage />} />
             {/* 指導員用利用者詳細画面 */}

@@ -4,15 +4,15 @@ import { useStudentGuard } from '../utils/hooks/useAuthGuard';
 import { useAuth } from '../components/contexts/AuthContext';
 import { fetchStudentCourses, fetchStudentLessons } from '../utils/studentApi';
 import { API_BASE_URL } from '../config/apiConfig';
+import { clearLessonTestSession } from '../utils/lessonTestJob';
 import LessonVideoPlayer from '../components/LessonVideoPlayer';
 import MarkdownRenderer from '../components/learning/MarkdownRenderer';
 import UploadModal from '../components/learning/UploadModal';
 import aiAssistant from '../components/learning/AIAssistantService';
 const VIEW_OPTIONS = [
-  { id: 'video', label: '動画' },
-  { id: 'text', label: '教科書' },
-  { id: 'ai', label: 'AI質問' },
   { id: 'split', label: '動画・教科書並べて表示' },
+  { id: 'video', label: '動画のみ' },
+  { id: 'text', label: '教科書のみ' },
 ];
 
 const authHeaders = () => ({
@@ -47,7 +47,8 @@ const StudentLearningPage = ({ preview = false }) => {
   const [sections, setSections] = useState([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [sectionsOpen, setSectionsOpen] = useState(true);
-  const [viewMode, setViewMode] = useState('video');
+  const [aiOpen, setAiOpen] = useState(false);
+  const [viewMode, setViewMode] = useState('split');
   const [textContent, setTextContent] = useState('');
   const [textLoading, setTextLoading] = useState(false);
   const [aiInput, setAiInput] = useState('');
@@ -57,6 +58,18 @@ const StudentLearningPage = ({ preview = false }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const textScrollRef = useRef(null);
+  const selectedSectionRef = useRef(null);
+  const videoAreaRef = useRef(null);
+  const splitPaneRef = useRef(null);
+  const splitDraggingRef = useRef(false);
+  const learningRowRef = useRef(null);
+  const aiAsideRef = useRef(null);
+  const aiDraggingRef = useRef(false);
+  const aiDragOffsetRef = useRef(0);
+  const [videoShare, setVideoShare] = useState(50);
+  const [splitDragging, setSplitDragging] = useState(false);
+  const [aiPanelWidth, setAiPanelWidth] = useState(320);
+  const [aiDragging, setAiDragging] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -142,11 +155,25 @@ const StudentLearningPage = ({ preview = false }) => {
     };
   }, [currentUser?.id, courseId, lessonId, preview]);
 
+  useEffect(() => {
+    selectedSectionRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [selectedIndex, sections.length]);
+
   const selectSection = (index) => {
     setSelectedIndex(index);
     const params = new URLSearchParams(searchParams);
     params.set('section', String(index));
     navigate(`${learningPath}?${params.toString()}`, { replace: true });
+  };
+
+  const startLearning = (mode) => {
+    setViewMode(mode);
+    setSectionsOpen(false);
+  };
+
+  const toggleAiPanel = () => {
+    if (!aiOpen) setSectionsOpen(false);
+    setAiOpen((open) => !open);
   };
 
   const openSectionTest = (index) => {
@@ -155,7 +182,12 @@ const StudentLearningPage = ({ preview = false }) => {
       return;
     }
     sessionStorage.removeItem(`test_data_${lessonId}_${index}`);
-    navigate(`/student/section-test?lesson=${lessonId}&section=${index}`);
+    const params = new URLSearchParams({
+      lesson: String(lessonId),
+      section: String(index),
+    });
+    if (courseId) params.set('course', String(courseId));
+    navigate(`/student/section-test?${params.toString()}`);
   };
 
   const openLessonTest = () => {
@@ -163,15 +195,20 @@ const StudentLearningPage = ({ preview = false }) => {
       window.alert('プレビューではテストの実施はできません。');
       return;
     }
-    sessionStorage.removeItem(`test_data_lesson_${lessonId}`);
-    navigate(`/student/lesson-test?lesson=${lessonId}`);
+    clearLessonTestSession(lessonId);
+    const params = new URLSearchParams({ lesson: String(lessonId) });
+    if (courseId) params.set('course', String(courseId));
+    navigate(`/student/lesson-test?${params.toString()}`);
   };
 
   const selectedSection = sections[selectedIndex] || null;
 
+  const showText = viewMode === 'text' || viewMode === 'split';
+  const needsLessonText = showText || aiOpen;
+
   useEffect(() => {
-    if (viewMode === 'video' || !selectedSection?.textFileKey) {
-      if (viewMode !== 'video' && selectedSection && !selectedSection.textFileKey) setTextContent('');
+    if (!needsLessonText || !selectedSection?.textFileKey) {
+      if (needsLessonText && selectedSection && !selectedSection.textFileKey) setTextContent('');
       return undefined;
     }
     let cancelled = false;
@@ -208,7 +245,7 @@ const StudentLearningPage = ({ preview = false }) => {
     return () => {
       cancelled = true;
     };
-  }, [viewMode, selectedSection]);
+  }, [needsLessonText, selectedSection]);
 
   const askAi = async () => {
     if (preview) {
@@ -283,6 +320,139 @@ const StudentLearningPage = ({ preview = false }) => {
     }
   };
 
+  const updateVideoShare = (clientX) => {
+    const pane = splitPaneRef.current;
+    if (!pane) return;
+    const bounds = pane.getBoundingClientRect();
+    const usable = bounds.width - 16;
+    if (usable <= 0) return;
+    const min = Math.min(160, usable / 2);
+    const next = Math.min(Math.max(clientX - bounds.left, min), usable - min);
+    setVideoShare((next / usable) * 100);
+  };
+
+  const startSplitDrag = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // ポインタを取れない場合も、バー上の移動で幅は更新する
+    }
+    splitDraggingRef.current = true;
+    setSplitDragging(true);
+    event.currentTarget.focus();
+    updateVideoShare(event.clientX);
+  };
+
+  const moveSplitDrag = (event) => {
+    if (!splitDraggingRef.current) return;
+    updateVideoShare(event.clientX);
+  };
+
+  const endSplitDrag = (event) => {
+    if (!splitDraggingRef.current) return;
+    splitDraggingRef.current = false;
+    setSplitDragging(false);
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const closeSections = () => {
+    setSectionsOpen((open) => (open ? false : open));
+  };
+
+  useEffect(() => {
+    const onWindowBlur = () => {
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (active?.tagName === 'IFRAME' && videoAreaRef.current?.contains(active)) {
+          setSectionsOpen((open) => (open ? false : open));
+        }
+      }, 0);
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => window.removeEventListener('blur', onWindowBlur);
+  }, []);
+
+  const nudgeSplit = (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowLeft' ? -4 : 4;
+    setVideoShare((current) => Math.min(80, Math.max(20, current + delta)));
+  };
+
+  const clampAiWidth = (width) => {
+    const bounds = learningRowRef.current?.getBoundingClientRect();
+    const min = 260;
+    const max = bounds ? Math.max(min, Math.min(bounds.width - 200, bounds.width * 0.7)) : 640;
+    return Math.min(Math.max(width, min), max);
+  };
+
+  const updateAiWidth = (clientX) => {
+    const bounds = learningRowRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    setAiPanelWidth(clampAiWidth(bounds.right - (clientX + aiDragOffsetRef.current)));
+  };
+
+  const startAiDrag = (event) => {
+    if (event.button !== 0) return;
+    const bounds = learningRowRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    event.preventDefault();
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch (error) {
+      // ポインタを取れない場合も、バー上の移動で幅は更新する
+    }
+    if (aiAsideRef.current) aiAsideRef.current.style.transition = 'none';
+    aiDragOffsetRef.current = bounds.right - aiPanelWidth - event.clientX;
+    aiDraggingRef.current = true;
+    setAiDragging(true);
+    event.currentTarget.focus();
+  };
+
+  const moveAiDrag = (event) => {
+    if (!aiDraggingRef.current) return;
+    updateAiWidth(event.clientX);
+  };
+
+  const endAiDrag = (event) => {
+    if (!aiDraggingRef.current) return;
+    aiDraggingRef.current = false;
+    setAiDragging(false);
+    if (aiAsideRef.current) aiAsideRef.current.style.transition = '';
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const nudgeAiWidth = (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const delta = event.key === 'ArrowLeft' ? 24 : -24;
+    setAiPanelWidth((current) => clampAiWidth(current + delta));
+  };
+
+  useEffect(() => {
+    if (!splitDragging && !aiDragging) return undefined;
+    const previousCursor = document.body.style.cursor;
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousSelect;
+    };
+  }, [splitDragging, aiDragging]);
+
+  const lessonNeedsAssignment = lesson?.has_assignment === 1 || lesson?.has_assignment === true;
+  const assignmentRequired = lessonNeedsAssignment && !preview;
+  const assignmentTitle = preview
+    ? 'プレビューでは課題の提出はできません'
+    : (lessonNeedsAssignment ? '課題を提出する' : 'このレッスンに課題はありません');
+
   if (!currentUser) {
     return (
       <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex items-center justify-center">
@@ -333,17 +503,31 @@ const StudentLearningPage = ({ preview = false }) => {
           {course?.title && (
             <p className="text-sm text-gray-500">{course.title}</p>
           )}
-          {lesson?.title && (
-            <h2 className="text-xl font-bold text-gray-800">{lesson.title}</h2>
-          )}
+          <div className="flex items-center gap-3">
+            {lesson?.title && (
+              <h2 className="min-w-0 flex-1 text-xl font-bold text-gray-800">{lesson.title}</h2>
+            )}
+            <button
+              type="button"
+              className="ml-auto inline-flex shrink-0 items-center gap-2 rounded-lg bg-blue-500 px-3 py-1.5 text-sm font-medium text-white"
+              onClick={toggleAiPanel}
+              aria-pressed={aiOpen}
+            >
+              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M12 2.4 13.6 7.4 18.6 9 13.6 10.6 12 15.6 10.4 10.6 5.4 9 10.4 7.4 12 2.4Z" />
+                <path d="M18.2 13.2 19.1 15.7 21.6 16.6 19.1 17.5 18.2 20 17.3 17.5 14.8 16.6 17.3 15.7 18.2 13.2Z" />
+              </svg>
+              AI質問
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1">
-        <aside className={`flex h-full shrink-0 flex-col ${
-          sectionsOpen ? 'w-80 border-r border-gray-200 bg-white' : 'pointer-events-none w-12'
+      <div ref={learningRowRef} className="relative flex min-h-0 flex-1">
+        <aside className={`h-full shrink-0 overflow-hidden bg-white transition-[width] duration-300 ease-out ${
+          sectionsOpen ? 'w-80 border-r border-gray-200' : 'w-0'
         }`}>
-          {sectionsOpen && (
+          <div className="flex h-full w-80 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
               {loading && <p className="text-sm text-gray-500">読み込み中...</p>}
               {!loading && error && <p className="text-sm text-red-600">{error}</p>}
@@ -354,6 +538,7 @@ const StudentLearningPage = ({ preview = false }) => {
                     return (
                       <li
                         key={section.id}
+                        ref={selected ? selectedSectionRef : null}
                         className={`rounded-xl border p-2 ${
                           selected ? 'border-blue-600 bg-gray-100' : 'border-transparent'
                         }`}
@@ -413,18 +598,31 @@ const StudentLearningPage = ({ preview = false }) => {
                 </ol>
               )}
             </div>
+          {sectionsOpen && (
+            <button
+              type="button"
+              className="pointer-events-auto mt-auto flex h-12 w-12 shrink-0 items-center justify-center bg-blue-500 text-xl font-bold text-white"
+              onClick={() => setSectionsOpen(false)}
+              aria-expanded="true"
+              aria-label="セクションを閉じる"
+            >
+              {'<'}
+            </button>
           )}
+          </div>
+        </aside>
+        {!sectionsOpen && (
           <button
             type="button"
-            className="pointer-events-auto mt-auto flex h-12 w-12 shrink-0 items-center justify-center bg-blue-500 text-xl font-bold text-white"
-            onClick={() => setSectionsOpen((open) => !open)}
-            aria-expanded={sectionsOpen}
-            aria-label={sectionsOpen ? 'セクションを閉じる' : 'セクションを表示する'}
+            className="absolute bottom-0 left-0 z-10 flex h-12 w-12 items-center justify-center bg-blue-500 text-xl font-bold text-white"
+            onClick={() => setSectionsOpen(true)}
+            aria-expanded="false"
+            aria-label="セクションを表示する"
           >
-            {sectionsOpen ? '<' : '>'}
+            {'>'}
           </button>
-        </aside>
-        <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        )}
+        <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${aiDragging ? 'pointer-events-none' : ''}`}>
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-3">
             {VIEW_OPTIONS.map((option) => {
               const active = viewMode === option.id;
@@ -437,7 +635,7 @@ const StudentLearningPage = ({ preview = false }) => {
                       ? 'bg-blue-500 text-white'
                       : 'text-gray-600 hover:bg-gray-100 hover:text-gray-800'
                   }`}
-                  onClick={() => setViewMode(option.id)}
+                  onClick={() => startLearning(option.id)}
                   aria-pressed={active}
                 >
                   {option.label}
@@ -446,16 +644,30 @@ const StudentLearningPage = ({ preview = false }) => {
             })}
             <button
               type="button"
-              className="rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-800 hover:bg-gray-100"
+              className={`rounded-lg border px-4 py-2 text-sm font-medium ${
+                assignmentRequired
+                  ? 'border-gray-200 bg-white text-gray-800 hover:bg-gray-100'
+                  : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'
+              }`}
               onClick={openAssignment}
+              disabled={!assignmentRequired}
+              title={assignmentTitle}
             >
               課題の提出
             </button>
           </div>
           <div className="min-h-0 flex-1 p-4">
             {(viewMode === 'video' || viewMode === 'split') && (
-              <div className={viewMode === 'split' ? 'flex h-full min-h-0 gap-4' : 'h-full'}>
-                <div className={viewMode === 'split' ? 'min-h-0 min-w-0 flex-1' : 'h-full'}>
+              <div
+                ref={viewMode === 'split' ? splitPaneRef : null}
+                className={viewMode === 'split' ? 'flex h-full min-h-0' : 'h-full'}
+              >
+                <div
+                  ref={videoAreaRef}
+                  className={`${viewMode === 'split' ? 'min-h-0 min-w-0' : 'h-full'} ${splitDragging ? 'pointer-events-none' : ''}`}
+                  style={viewMode === 'split' ? { flex: `${videoShare} 1 0` } : undefined}
+                  onClickCapture={closeSections}
+                >
                   {loading ? (
                     <p className="text-sm text-gray-500">読み込み中...</p>
                   ) : selectedSection?.youtubeUrl ? (
@@ -469,15 +681,43 @@ const StudentLearningPage = ({ preview = false }) => {
                   )}
                 </div>
                 {viewMode === 'split' && (
-                  <div ref={textScrollRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto rounded-xl bg-white p-6 text-gray-800">
-                    {textLoading && <p className="text-sm text-gray-500">読み込み中...</p>}
-                    {!textLoading && !selectedSection?.textFileKey && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="動画と教科書の幅を変更"
+                    aria-valuemin={20}
+                    aria-valuemax={80}
+                    aria-valuenow={Math.round(videoShare)}
+                    tabIndex={0}
+                    title="ドラッグして幅を変更"
+                    className="group relative flex w-4 shrink-0 cursor-col-resize touch-none items-center justify-center"
+                    onPointerDown={startSplitDrag}
+                    onPointerMove={moveSplitDrag}
+                    onPointerUp={endSplitDrag}
+                    onPointerCancel={endSplitDrag}
+                    onKeyDown={nudgeSplit}
+                  >
+                    <span className="absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-gray-200" />
+                    <span className={`relative h-12 w-1.5 rounded-full bg-blue-500 ${
+                      splitDragging ? '' : 'group-hover:w-2'
+                    }`} />
+                  </div>
+                )}
+                {viewMode === 'split' && (
+                  <div
+                    ref={textScrollRef}
+                    className={`min-h-0 min-w-0 overflow-y-auto rounded-xl bg-white p-6 text-gray-800 ${splitDragging ? 'pointer-events-none' : ''}`}
+                    style={{ flex: `${100 - videoShare} 1 0` }}
+                    onClickCapture={closeSections}
+                  >
+                    {(loading || textLoading) && <p className="text-sm text-gray-500">読み込み中...</p>}
+                    {!loading && !textLoading && !selectedSection?.textFileKey && (
                       <p className="text-sm text-gray-500">このセクションに教科書はありません。</p>
                     )}
-                    {!textLoading && selectedSection?.textFileKey && !textContent && (
+                    {!loading && !textLoading && selectedSection?.textFileKey && !textContent && (
                       <p className="text-sm text-gray-500">教科書を表示できませんでした。</p>
                     )}
-                    {!textLoading && textContent && (
+                    {!loading && !textLoading && textContent && (
                       <MarkdownRenderer content={textContent} scrollContainerRef={textScrollRef} />
                     )}
                   </div>
@@ -485,63 +725,120 @@ const StudentLearningPage = ({ preview = false }) => {
               </div>
             )}
             {viewMode === 'text' && (
-              <div ref={textScrollRef} className="h-full overflow-y-auto rounded-xl bg-white p-6 text-gray-800">
-                {textLoading && <p className="text-sm text-gray-500">読み込み中...</p>}
-                {!textLoading && !selectedSection?.textFileKey && (
+              <div ref={textScrollRef} className="h-full overflow-y-auto rounded-xl bg-white p-6 text-gray-800" onClickCapture={closeSections}>
+                {(loading || textLoading) && <p className="text-sm text-gray-500">読み込み中...</p>}
+                {!loading && !textLoading && !selectedSection?.textFileKey && (
                   <p className="text-sm text-gray-500">このセクションに教科書はありません。</p>
                 )}
-                {!textLoading && selectedSection?.textFileKey && !textContent && (
+                {!loading && !textLoading && selectedSection?.textFileKey && !textContent && (
                   <p className="text-sm text-gray-500">教科書を表示できませんでした。</p>
                 )}
-                {!textLoading && textContent && (
+                {!loading && !textLoading && textContent && (
                   <MarkdownRenderer content={textContent} scrollContainerRef={textScrollRef} />
                 )}
               </div>
             )}
-            {viewMode === 'ai' && (
-              <div className="flex h-full flex-col rounded-xl bg-white p-4">
-                <div className="min-h-0 flex-1 space-y-3 overflow-y-auto">
-                  {aiMessages.length === 0 && (
-                    <p className="text-sm text-gray-500">このレッスンについて質問できます。</p>
-                  )}
-                  {aiMessages.map((message, index) => (
-                    <p
-                      key={`${message.role}-${index}`}
-                      className={`whitespace-pre-wrap text-sm leading-relaxed ${
-                        message.role === 'user' ? 'text-gray-800' : 'text-gray-600'
-                      }`}
-                    >
-                      {message.text}
-                    </p>
-                  ))}
-                  {aiLoading && <p className="text-sm text-gray-500">回答を考えています...</p>}
-                </div>
-                <form
-                  className="mt-3 flex gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    askAi();
-                  }}
-                >
-                  <input
-                    type="text"
-                    value={aiInput}
-                    onChange={(event) => setAiInput(event.target.value)}
-                    placeholder="質問を入力"
-                    className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
-                    disabled={aiLoading || aiInput.trim() === ''}
-                  >
-                    送信
-                  </button>
-                </form>
-              </div>
-            )}
           </div>
         </section>
+        <aside
+          ref={aiAsideRef}
+          className={`relative h-full shrink-0 overflow-hidden bg-white ${
+            aiDragging ? '' : 'transition-[width] duration-300 ease-out'
+          } ${aiOpen ? 'border-l border-gray-200' : ''}`}
+          style={{ width: aiOpen ? aiPanelWidth : 0 }}
+        >
+          {aiOpen && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="AIへの質問の幅を変更"
+              aria-valuemin={260}
+              aria-valuenow={Math.round(aiPanelWidth)}
+              tabIndex={0}
+              title="ドラッグして幅を変更"
+              className="group absolute bottom-0 left-0 top-0 z-20 flex w-4 cursor-col-resize touch-none items-center justify-center"
+              onPointerDown={startAiDrag}
+              onPointerMove={moveAiDrag}
+              onPointerUp={endAiDrag}
+              onPointerCancel={endAiDrag}
+              onKeyDown={nudgeAiWidth}
+            >
+              <span className="absolute inset-y-2 left-1/2 w-0.5 -translate-x-1/2 rounded-full bg-gray-200" />
+              <span className={`relative h-12 w-1.5 rounded-full bg-blue-500 ${
+                aiDragging ? '' : 'group-hover:w-2'
+              }`} />
+            </div>
+          )}
+          <div
+            className={`flex h-full flex-col pl-2 ${aiOpen ? '' : 'pointer-events-none'}`}
+            style={{ width: aiPanelWidth }}
+          >
+            <div className="px-4 pb-2 pt-4">
+              <p className="text-sm font-semibold text-gray-800">AIへの質問</p>
+            </div>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4">
+              {aiMessages.length === 0 && (
+                <p className="text-sm text-gray-500">このレッスンについて質問できます。</p>
+              )}
+              {aiMessages.map((message, index) => (
+                <p
+                  key={`${message.role}-${index}`}
+                  className={`whitespace-pre-wrap text-sm leading-relaxed ${
+                    message.role === 'user' ? 'text-gray-800' : 'text-gray-600'
+                  }`}
+                >
+                  {message.text}
+                </p>
+              ))}
+              {aiLoading && <p className="text-sm text-gray-500">回答を考えています...</p>}
+            </div>
+            <form
+              className="flex gap-2 px-4 py-3"
+              onSubmit={(event) => {
+                event.preventDefault();
+                askAi();
+              }}
+            >
+              <input
+                type="text"
+                value={aiInput}
+                onChange={(event) => setAiInput(event.target.value)}
+                placeholder="質問を入力"
+                disabled={!aiOpen}
+                className="min-w-0 flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-500 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
+                disabled={!aiOpen || aiLoading || aiInput.trim() === ''}
+              >
+                送信
+              </button>
+            </form>
+            {aiOpen && (
+              <button
+                type="button"
+                className="ml-auto flex h-12 w-12 shrink-0 items-center justify-center bg-blue-500 text-xl font-bold text-white"
+                onClick={() => setAiOpen(false)}
+                aria-expanded="true"
+                aria-label="AIへの質問を閉じる"
+              >
+                {'>'}
+              </button>
+            )}
+          </div>
+        </aside>
+        {!aiOpen && (
+          <button
+            type="button"
+            className="absolute bottom-0 right-0 z-10 flex h-12 w-12 items-center justify-center bg-blue-500 text-xl font-bold text-white"
+            onClick={toggleAiPanel}
+            aria-expanded="false"
+            aria-label="AIへの質問を表示する"
+          >
+            {'<'}
+          </button>
+        )}
       </div>
       <UploadModal
         isOpen={showUpload}

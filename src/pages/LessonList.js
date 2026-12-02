@@ -684,6 +684,7 @@ const LessonList = ({ selectedCourseId }) => {
         isOpen={examResultDetailModalOpen}
         onClose={handleCloseExamResultDetail}
         resultKey={selectedExamResultKey}
+        lesson={selectedLessonForExam}
       />
 
       {/* 課題提出モーダル */}

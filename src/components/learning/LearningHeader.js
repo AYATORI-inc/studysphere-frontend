@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { API_BASE_URL } from '../../config/apiConfig';
+import { clearLessonTestSession } from '../../utils/lessonTestJob';
 
 const LearningHeader = ({ 
   lessonData, 
@@ -299,9 +300,7 @@ const LearningHeader = ({
                     <button
                       onClick={() => {
                         // レッスンテストのキャッシュをクリア
-                        const lessonCacheKey = `test_data_lesson_${currentLesson}`;
-                        sessionStorage.removeItem(lessonCacheKey);
-                        console.log('レッスンテストのキャッシュをクリア:', lessonCacheKey);
+                        clearLessonTestSession(currentLesson);
                         const suffix = previewQueryParams ? `&${previewQueryParams}` : '';
                         navigate(`/student/lesson-test?lesson=${currentLesson}${suffix}`);
                       }}

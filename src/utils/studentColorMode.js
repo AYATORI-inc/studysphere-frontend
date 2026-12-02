@@ -28,6 +28,10 @@ export const COLOR_MODES = [
       swatch('補足・説明', '#64748B'),
       swatch('ボタン・強調', '#3B82F6'),
     ],
+    set: {
+      correct: { surface: '#E7F3EC', ink: '#1E6B46', line: '#C9E2D4', mark: '#1E6B46' },
+      wrong: { surface: '#FEE2E2', ink: '#991B1B', line: '#FECACA', mark: '#991B1B' },
+    },
   },
   {
     id: 'light-b',
@@ -46,6 +50,10 @@ export const COLOR_MODES = [
       swatch('補足・説明', '#786D63'),
       swatch('ボタン・強調', '#D97706'),
     ],
+    set: {
+      correct: { surface: '#E6EDD8', ink: '#3D5A34', line: '#D2DCBE', mark: '#3D5A34' },
+      wrong: { surface: '#F8E4DC', ink: '#8F3D32', line: '#EBCFC4', mark: '#8F3D32' },
+    },
   },
   {
     id: 'dark-a',
@@ -64,6 +72,10 @@ export const COLOR_MODES = [
       swatch('補足・説明', '#8B949E'),
       swatch('ボタン・強調', '#38BDF8'),
     ],
+    set: {
+      correct: { surface: '#D9EBDF', ink: '#184E36', line: '#B9D4C4', mark: '#8FCBB0' },
+      wrong: { surface: '#F8DADA', ink: '#7F1D1D', line: '#E7B4B4', mark: '#F0A8A8' },
+    },
   },
   {
     id: 'dark-b',
@@ -82,8 +94,33 @@ export const COLOR_MODES = [
       swatch('補足・説明', '#9A9A9A'),
       swatch('ボタン・強調', '#F5F5F5'),
     ],
+    set: {
+      correct: { surface: '#D7E6DC', ink: '#143828', line: '#B7CBBE', mark: '#C9E0D2' },
+      wrong: { surface: '#F4D4D4', ink: '#6E1C1C', line: '#E2B0B0', mark: '#F0B4B4' },
+    },
   },
 ];
+
+const applyColorSet = (mode) => {
+  const root = document.documentElement;
+  ['correct', 'wrong'].forEach((name) => {
+    const tone = mode?.set?.[name];
+    if (!tone) return;
+    root.style.setProperty(`--ss-${name}`, tone.surface);
+    root.style.setProperty(`--ss-${name}-ink`, tone.ink);
+    root.style.setProperty(`--ss-${name}-line`, tone.line);
+    root.style.setProperty(`--ss-${name}-mark`, tone.mark);
+  });
+};
+
+const clearColorSet = () => {
+  const root = document.documentElement;
+  ['correct', 'wrong'].forEach((name) => {
+    ['', '-ink', '-line', '-mark'].forEach((suffix) => {
+      root.style.removeProperty(`--ss-${name}${suffix}`);
+    });
+  });
+};
 
 const COLOR_MODE_IDS = COLOR_MODES.map((mode) => mode.id);
 
@@ -109,10 +146,12 @@ export function isStudentColorPath(pathname) {
 export function applyStudentColorMode(mode) {
   const next = COLOR_MODE_IDS.includes(mode) ? mode : 'light-a';
   document.documentElement.setAttribute('data-student-color', next);
+  applyColorSet(COLOR_MODES.find((item) => item.id === next));
 }
 
 export function clearStudentColorMode() {
   document.documentElement.removeAttribute('data-student-color');
+  clearColorSet();
 }
 
 export function writeColorMode(mode) {

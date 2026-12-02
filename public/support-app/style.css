@@ -181,6 +181,29 @@ h1 {
     margin-bottom: 1.5rem;
 }
 
+.usage-notice {
+    background: #fffbeb;
+    border: 3px solid #d97706;
+    border-radius: 12px;
+    padding: 1.75rem 1.5rem;
+    margin-bottom: 1.75rem;
+}
+
+.usage-notice-lead {
+    color: #111827;
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1.55;
+    margin-bottom: 1rem;
+}
+
+.usage-notice-body {
+    color: #1f2937;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.7;
+}
+
 .file-list {
     list-style: none;
 }
@@ -372,6 +395,18 @@ footer p {
 
     h1 {
         font-size: 1.5rem;
+    }
+
+    .usage-notice {
+        padding: 1.25rem 1rem;
+    }
+
+    .usage-notice-lead {
+        font-size: 1.25rem;
+    }
+
+    .usage-notice-body {
+        font-size: 1.0625rem;
     }
 
     .file-link {

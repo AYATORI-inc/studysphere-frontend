@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '../components/contexts/AuthContext';
+import { useStudentGuard } from '../utils/hooks/useAuthGuard';
 import { API_BASE_URL } from '../config/apiConfig';
+import { clearLessonTestSession } from '../utils/lessonTestJob';
 
 // 解説APIの同時実行数（多すぎるとサーバー負荷と 500 エラーが増えるため、少数に抑える）
 const FEEDBACK_CONCURRENCY = 3;
@@ -18,10 +21,39 @@ const runWithConcurrency = async (items, limit, fn) => {
   await Promise.all(workers);
 };
 
+// **で囲まれた部分だけ太字にする。閉じていない印や、印のない文はそのまま残す
+const renderMarkedBold = (text) => {
+  const source = String(text ?? '');
+  const nodes = [];
+  let cursor = 0;
+  let key = 0;
+  while (cursor < source.length) {
+    const open = source.indexOf('**', cursor);
+    if (open === -1) {
+      nodes.push(source.slice(cursor));
+      break;
+    }
+    const close = source.indexOf('**', open + 2);
+    const inner = close === -1 ? '' : source.slice(open + 2, close);
+    if (close === -1 || !inner.trim()) {
+      nodes.push(source.slice(cursor, open + 2));
+      cursor = open + 2;
+      continue;
+    }
+    if (open > cursor) nodes.push(source.slice(cursor, open));
+    nodes.push(<strong key={key}>{inner}</strong>);
+    key += 1;
+    cursor = close + 2;
+  }
+  return nodes;
+};
+
 const TestResultPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isPreview = new URLSearchParams(window.location.search).get('preview') === '1' || location.state?.isPreview === true;
+  const { currentUser } = useStudentGuard({ allowPreview: isPreview });
+  const { logout } = useAuth();
   const [resultData, setResultData] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -258,6 +290,7 @@ const TestResultPage = () => {
         const { 
           testType, 
           lessonId, 
+          courseId,
           sectionIndex, 
           lessonTitle, 
           sectionTitle, 
@@ -304,6 +337,7 @@ const TestResultPage = () => {
       const result = {
         testType,
         lessonId,
+        courseId,
         sectionIndex,
         lessonTitle,
         sectionTitle,
@@ -529,19 +563,15 @@ const TestResultPage = () => {
   }, [resultData]);
 
   const handleRetakeTest = () => {
+    const lessonId = resultData.lessonId ?? resultData.lessonNumber;
+    const courseQuery = resultData.courseId ? `&course=${resultData.courseId}` : '';
     if (resultData.testType === 'section') {
-      // セクションテストのキャッシュをクリア
-      const sectionCacheKey = `test_data_${resultData.lessonId}_${resultData.sectionIndex}`;
-      sessionStorage.removeItem(sectionCacheKey);
-      console.log('再試験: セクションテストのキャッシュをクリア:', sectionCacheKey);
-      navigate(`/student/section-test?lesson=${resultData.lessonId}&section=${resultData.sectionIndex}`);
-    } else {
-      // レッスンテストのキャッシュをクリア
-      const lessonCacheKey = `test_data_lesson_${resultData.lessonId}`;
-      sessionStorage.removeItem(lessonCacheKey);
-      console.log('再試験: レッスンテストのキャッシュをクリア:', lessonCacheKey);
-      navigate(`/student/lesson-test?lesson=${resultData.lessonId}`);
+      sessionStorage.removeItem(`test_data_${lessonId}_${resultData.sectionIndex}`);
+      navigate(`/student/section-test?lesson=${lessonId}&section=${resultData.sectionIndex}${courseQuery}`);
+      return;
     }
+    clearLessonTestSession(lessonId);
+    navigate(`/student/lesson-test?lesson=${lessonId}${courseQuery}`);
   };
 
   const handleGoToCertificate = () => {
@@ -582,26 +612,32 @@ const TestResultPage = () => {
       navigate('/student/dashboard');
       return;
     }
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/learning/lesson/${lessonId}/course`, {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('accessToken')}` }
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success || data.courseId == null) {
-        alert('学習画面への遷移情報を取得できませんでした。ダッシュボードに戻ります。');
+    const params = new URLSearchParams({ lesson: String(lessonId) });
+    if (resultData.testType === 'section' && resultData.sectionIndex != null && resultData.sectionIndex !== '') {
+      params.set('section', String(resultData.sectionIndex));
+    }
+    let courseId = resultData.courseId;
+    if (courseId == null) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/api/learning/lesson/${lessonId}/content`, {
+          headers: { Authorization: `Bearer ${localStorage.getItem('accessToken')}` },
+        });
+        const data = await res.json();
+        courseId = data?.data?.course_id;
+        if (!res.ok || !data.success || courseId == null) {
+          alert('学習画面への遷移情報を取得できませんでした。ダッシュボードに戻ります。');
+          navigate('/student/dashboard');
+          return;
+        }
+      } catch (err) {
+        console.error('学習画面への遷移エラー:', err);
+        alert('学習画面への遷移に失敗しました。ダッシュボードに戻ります。');
         navigate('/student/dashboard');
         return;
       }
-      const params = new URLSearchParams({ course: String(data.courseId), lesson: String(lessonId) });
-      if (resultData.testType === 'section' && resultData.sectionIndex != null) {
-        params.set('section', String(resultData.sectionIndex));
-      }
-      navigate(`/student/old-enhanced-learning?${params.toString()}`);
-    } catch (err) {
-      console.error('学習画面への遷移エラー:', err);
-      alert('学習画面への遷移に失敗しました。ダッシュボードに戻ります。');
-      navigate('/student/dashboard');
     }
+    params.set('course', String(courseId));
+    navigate(`/student/enhanced-learning?${params.toString()}`);
   };
 
   const handleGoToNextLesson = () => {
@@ -612,11 +648,11 @@ const TestResultPage = () => {
       alert('提出物が未提出です');
       const currentLessonId = resultData?.lessonId ?? resultData?.lessonNumber;
       if (currentLessonId != null) {
-        navigate(`/student/old-enhanced-learning?course=${nextLesson.courseId}&lesson=${currentLessonId}`);
+        navigate(`/student/enhanced-learning?course=${nextLesson.courseId}&lesson=${currentLessonId}`);
       }
       return;
     }
-    navigate(`/student/old-enhanced-learning?course=${nextLesson.courseId}&lesson=${nextLesson.id}`);
+    navigate(`/student/enhanced-learning?course=${nextLesson.courseId}&lesson=${nextLesson.id}`);
   };
 
   const handleGoToNextSection = () => {
@@ -624,19 +660,79 @@ const TestResultPage = () => {
     const lessonId = resultData?.lessonId ?? resultData?.lessonNumber;
     const nextIdx = nextSection.nextSectionIndex;
     if (lessonId == null || nextIdx == null) return;
-    navigate(`/student/old-enhanced-learning?course=${nextSection.courseId}&lesson=${lessonId}&section=${nextIdx}`);
+    navigate(`/student/enhanced-learning?course=${nextSection.courseId}&lesson=${lessonId}&section=${nextIdx}`);
   };
+
+  const handleLogout = () => {
+    if (window.confirm('ログアウトしますか？')) {
+      localStorage.removeItem('autoLoginCode');
+      localStorage.removeItem('tempPassword');
+      localStorage.removeItem('loginCode');
+      localStorage.removeItem('temp_password');
+      localStorage.removeItem('autoLoginUser');
+      localStorage.removeItem('autoLoginTarget');
+      logout();
+    }
+  };
+
+  const pageHeader = (
+    <div className="student-chrome bg-gradient-to-r from-blue-500 to-cyan-600 text-white shadow-lg">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-bold text-white">
+              <Link to="/student/dashboard" className="hover:underline" title="ダッシュボードへ戻る">
+                Study Sphere
+              </Link>
+            </h1>
+            <span className="px-3 py-1 bg-white bg-opacity-20 rounded-full text-sm font-semibold">利用者</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg font-medium text-white bg-white/15 hover:bg-white/25 transition-colors"
+              onClick={() => {
+                if (!isPreview) navigate('/student/account');
+              }}
+              title={isPreview ? '閲覧用ユーザー' : 'アカウント情報'}
+            >
+              {isPreview ? '閲覧用ユーザー' : `${currentUser?.name || ''}さん`}
+            </button>
+            <button
+              type="button"
+              className="px-3 py-1.5 rounded-lg font-medium text-white bg-white/15 hover:bg-white/25 transition-colors"
+              onClick={isPreview ? () => navigate('/instructor/dashboard') : handleLogout}
+              title={isPreview ? 'スタッフ画面へ戻る' : 'ログアウト'}
+            >
+              {isPreview ? 'スタッフ画面へ戻る' : 'ログアウト'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  if (!isPreview && !currentUser) {
+    return (
+      <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex items-center justify-center">
+        <div className="text-blue-600 text-xl font-semibold">認証中...</div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-indigo-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600">
-            {feedbackProgress.total > 0
-              ? `解説を作成中 ${feedbackProgress.done}/${feedbackProgress.total}`
-              : 'テスト結果を処理中...'}
-          </p>
+      <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex flex-col">
+        {pageHeader}
+        <div className="flex flex-1 items-center justify-center">
+          <div className="text-center">
+            <div className="mx-auto h-16 w-16 animate-spin rounded-full border-b-2 border-blue-600"></div>
+            <p className="mt-4 text-lg font-semibold text-blue-600">
+              {feedbackProgress.total > 0
+                ? `解説を作成中 ${feedbackProgress.done}/${feedbackProgress.total}`
+                : 'テスト結果を処理中...'}
+            </p>
+          </div>
         </div>
       </div>
     );
@@ -644,17 +740,19 @@ const TestResultPage = () => {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="text-red-600 text-6xl mb-4">⚠️</div>
-          <h2 className="text-2xl font-bold text-gray-800 mb-2">エラーが発生しました</h2>
-          <p className="text-gray-600 mb-4">{error}</p>
-          <button
-            onClick={() => navigate('/student/dashboard')}
-            className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700"
-          >
-            ダッシュボードに戻る
-          </button>
+      <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex flex-col">
+        {pageHeader}
+        <div className="flex flex-1 items-center justify-center px-6">
+          <div className="text-center">
+            <h2 className="mb-2 text-2xl font-bold text-gray-800">エラーが発生しました</h2>
+            <p className="mb-4 text-gray-600">{error}</p>
+            <button
+              onClick={() => navigate('/student/dashboard')}
+              className="rounded-lg bg-blue-500 px-6 py-2 font-medium text-white hover:bg-blue-600"
+            >
+              ダッシュボードに戻る
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -662,76 +760,74 @@ const TestResultPage = () => {
 
   if (!resultData) {
     return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-gray-600">テスト結果が見つかりません</p>
-          <button
-            onClick={() => navigate('/student/dashboard')}
-            className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 mt-4"
-          >
-            ダッシュボードに戻る
-          </button>
+      <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex flex-col">
+        {pageHeader}
+        <div className="flex flex-1 items-center justify-center px-6">
+          <div className="text-center">
+            <p className="text-gray-600">テスト結果が見つかりません</p>
+            <button
+              onClick={() => navigate('/student/dashboard')}
+              className="mt-4 rounded-lg bg-blue-500 px-6 py-2 font-medium text-white hover:bg-blue-600"
+            >
+              ダッシュボードに戻る
+            </button>
+          </div>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50">
-      {/* ヘッダー */}
-      <div className="bg-gradient-to-r from-blue-500 to-cyan-600 text-white shadow-lg">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <button 
-                className="px-4 py-2 bg-white bg-opacity-10 border border-white border-opacity-30 rounded-lg hover:bg-opacity-20 transition-all duration-200 font-medium"
-                onClick={handleBackToDashboard}
-              >
-                ← ダッシュボードに戻る
-              </button>
-              <div>
-                <h1 className="text-2xl font-bold">テスト結果</h1>
-                <span className="text-blue-100 text-sm">
-                  {resultData.lessonTitle}
-                  {resultData.sectionTitle && ` - ${resultData.sectionTitle}`}
-                </span>
-              </div>
-            </div>
-            <div className="text-right">
-              <div className="flex items-center gap-3 mb-2">
-                <span className="text-3xl">{resultData.gradeEmoji}</span>
-                <span className="text-lg font-semibold">{resultData.grade}</span>
-              </div>
-              <div className="text-sm">
-                正答数：{resultData.correctAnswers} / {resultData.totalQuestions}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+  const isSectionResult = resultData.testType === 'section';
 
-      {/* 結果詳細 */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+  return (
+    <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex flex-col">
+      {pageHeader}
+
+      <main className="flex-1 w-full py-8">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          {resultData.lessonId != null && (
+            <button
+              type="button"
+              className="mb-4 text-sm font-medium text-blue-600 hover:underline"
+              onClick={handleBackToLearning}
+            >
+              学習画面に戻る
+            </button>
+          )}
+          <h2 className="text-2xl font-bold text-gray-800">テスト結果</h2>
+          {isSectionResult && resultData.lessonTitle && (
+            <p className="mt-1 text-sm text-gray-500">{resultData.lessonTitle}</p>
+          )}
+          <p className="mt-2 text-lg font-semibold text-gray-800">
+            {isSectionResult ? (resultData.sectionTitle || '') : (resultData.lessonTitle || '')}
+          </p>
+          <p className="mt-3 flex flex-wrap items-baseline gap-x-3">
+            <span className={`text-3xl font-bold ${resultData.passed ? 'ss-correct-ink' : 'ss-wrong-ink'}`}>
+              {resultData.grade}
+            </span>
+            <span className="text-sm font-semibold text-gray-700">
+              （正答数 {resultData.correctAnswers} / {resultData.totalQuestions}）
+            </span>
+          </p>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="bg-white rounded-2xl shadow-xl p-8 mb-8">
-          <div className="text-center mb-8">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">
-              出題範囲：{resultData.lessonTitle}
-              {resultData.sectionTitle && ` - ${resultData.sectionTitle}`}
-            </h2>
+          <div className="mb-8">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="bg-blue-50 rounded-xl p-6">
-                <div className="text-3xl font-bold text-blue-600 mb-2">{resultData.correctAnswers}</div>
-                <div className="text-blue-800 font-medium">正答数</div>
+              <div className="rounded-xl border p-6 ss-correct">
+                <div className="text-3xl font-bold mb-2">{resultData.correctAnswers}</div>
+                <div className="font-medium">正答数</div>
               </div>
-              <div className="bg-gray-50 rounded-xl p-6">
-                <div className="text-3xl font-bold text-gray-600 mb-2">{resultData.totalQuestions}</div>
-                <div className="text-gray-800 font-medium">総問題数</div>
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-6">
+                <div className="text-3xl font-bold text-gray-800 mb-2">{resultData.totalQuestions}</div>
+                <div className="font-medium text-gray-800">総問題数</div>
               </div>
-              <div className="bg-cyan-50 rounded-xl p-6">
-                <div className="text-3xl font-bold text-cyan-600 mb-2">
+              <div className="rounded-xl border border-gray-200 bg-gray-50 p-6">
+                <div className="text-3xl font-bold text-blue-600 mb-2">
                   {Math.round((resultData.correctAnswers / resultData.totalQuestions) * 100)}%
                 </div>
-                <div className="text-cyan-800 font-medium">正答率</div>
+                <div className="font-medium text-gray-800">正答率</div>
               </div>
             </div>
           </div>
@@ -756,8 +852,8 @@ const TestResultPage = () => {
                       currentQuestion === index
                         ? 'bg-gradient-to-r from-blue-500 to-cyan-600 text-white shadow-lg'
                         : result.isCorrect
-                          ? 'bg-green-100 text-green-800 hover:bg-green-200'
-                          : 'bg-red-100 text-red-800 hover:bg-red-200'
+                          ? 'ss-correct'
+                          : 'ss-wrong'
                     }`}
                     onClick={() => setCurrentQuestion(index)}
                   >
@@ -780,27 +876,24 @@ const TestResultPage = () => {
                   </div>
                   
                   <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-                    <div className="bg-red-50 border border-red-200 rounded-xl p-4">
-                      <h4 className="font-semibold text-red-800 mb-3">あなたの解答</h4>
-                      <div className="text-red-700 bg-white rounded-lg p-3 min-h-[100px]">
+                    <div className={`rounded-xl border p-4 ${resultData.results[currentQuestion].isCorrect ? 'ss-correct' : 'ss-wrong'}`}>
+                      <h4 className="font-semibold mb-3">あなたの解答</h4>
+                      <div className="min-h-[100px]">
                         {resultData.results[currentQuestion].userAnswer || "回答がありません"}
                       </div>
                     </div>
-                    
-                    <div className="bg-green-50 border border-green-200 rounded-xl p-4">
-                      <h4 className="font-semibold text-green-800 mb-3">模範解答</h4>
-                      <div className="text-green-700 bg-white rounded-lg p-3 min-h-[100px]">
+
+                    <div className="rounded-xl border p-4 ss-correct">
+                      <h4 className="font-semibold mb-3">模範解答</h4>
+                      <div className="min-h-[100px]">
                         {resultData.results[currentQuestion].correctAnswer}
                       </div>
                     </div>
                   </div>
 
-                  <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-4">
-                    <div className="flex items-center gap-3 mb-3">
-                      <span className="text-yellow-600">💡</span>
-                      <h4 className="font-semibold text-yellow-800">フィードバック</h4>
-                    </div>
-                    <p className="text-yellow-700 whitespace-pre-line">{resultData.results[currentQuestion].feedback}</p>
+                  <div className="rounded-xl border border-gray-200 bg-gray-50 p-4">
+                    <h4 className="mb-3 font-semibold text-gray-800">フィードバック</h4>
+                    <p className="whitespace-pre-line text-gray-800">{renderMarkedBold(resultData.results[currentQuestion].feedback)}</p>
                     {resultData.results[currentQuestion].feedbackIsFallback && (
                       <p className="mt-2 text-xs text-gray-500">※ AI解説を取得できなかったため、定型の解説を表示しています。</p>
                     )}
@@ -818,7 +911,7 @@ const TestResultPage = () => {
               className="px-8 py-4 bg-gradient-to-r from-orange-500 to-orange-600 text-white rounded-xl font-semibold hover:shadow-lg transform hover:-translate-y-0.5 transition-all duration-200"
               onClick={handleRetakeTest}
             >
-              🔄 再受験する
+              再受験する
             </button>
           )}
           {resultData.passed && resultData.testType === 'section' && nextSection && (
@@ -852,17 +945,18 @@ const TestResultPage = () => {
               className="px-8 py-4 bg-gradient-to-r from-emerald-500 to-teal-600 text-white rounded-xl font-semibold hover:shadow-lg transform hover:-translate-y-0.5 transition-all duration-200"
               onClick={handleBackToLearning}
             >
-              📖 学習画面に戻る
+              学習画面に戻る
             </button>
           )}
           <button
             className="px-8 py-4 bg-gradient-to-r from-blue-500 to-cyan-600 text-white rounded-xl font-semibold hover:shadow-lg transform hover:-translate-y-0.5 transition-all duration-200"
             onClick={handleBackToDashboard}
           >
-            📊 ダッシュボードに戻る
+            ダッシュボードに戻る
           </button>
         </div>
-      </div>
+        </div>
+      </main>
     </div>
   );
 };

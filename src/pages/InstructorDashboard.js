@@ -21,6 +21,7 @@ import PendingApprovalAlert from '../components/student-management/PendingApprov
 import { API_BASE_URL } from '../config/apiConfig';
 import PendingSubmissionAlert from '../components/student-management/PendingSubmissionAlert';
 import useBrowserNotifications from '../utils/hooks/useBrowserNotifications';
+import { writePcNotificationEnabled } from '../utils/pcNotificationPreference';
 import { fetchLatestMessageSummary, truncateText } from '../utils/messageUtils';
 import LearningPreviewPanel from '../components/instructor/LearningPreviewPanel';
 
@@ -269,6 +270,7 @@ const InstructorDashboard = () => {
       return;
     }
 
+    writePcNotificationEnabled(true);
     const subscribeResult = await subscribeToPush();
     if (!subscribeResult?.success) {
       console.warn('プッシュ通知の登録に失敗しました:', subscribeResult?.message);

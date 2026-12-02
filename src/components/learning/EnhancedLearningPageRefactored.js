@@ -11,6 +11,7 @@ import UploadModal from './UploadModal';
 import AIAssistantService from './AIAssistantService';
 import { SessionStorageManager } from '../../utils/sessionStorage';
 import { API_BASE_URL } from '../../config/apiConfig';
+import { clearLessonTestSession } from '../../utils/lessonTestJob';
 import LearningWorkspaceLayout, {
   createDefaultLayouts,
   normalizeLayouts,
@@ -1975,7 +1976,7 @@ const EnhancedLearningPageRefactored = () => {
         onNextSectionClick={() => {
           const lastSection = !sectionData || sectionData.length === 0 || currentSection === sectionData.length - 1;
           if (lastSection) {
-            sessionStorage.removeItem(`test_data_lesson_${currentLesson}`);
+            clearLessonTestSession(currentLesson);
             if (isPreview) {
               const params = buildPreviewQueryParams({ lesson: String(currentLesson) });
               navigate(`/student/lesson-test?${params.toString()}`);
