@@ -505,7 +505,17 @@ const StudentLearningPage = ({ preview = false }) => {
           )}
           <div className="flex items-center gap-3">
             {lesson?.title && (
-              <h2 className="min-w-0 flex-1 text-xl font-bold text-gray-800">{lesson.title}</h2>
+              <h2 className="min-w-0 flex-1 text-xl font-bold text-gray-800">
+                <button
+                  type="button"
+                  className="text-left hover:underline"
+                  onClick={() => setSectionsOpen(true)}
+                  aria-expanded={sectionsOpen}
+                  title="セクションメニューを開く"
+                >
+                  {lesson.title}
+                </button>
+              </h2>
             )}
             <button
               type="button"
@@ -598,30 +608,8 @@ const StudentLearningPage = ({ preview = false }) => {
                 </ol>
               )}
             </div>
-          {sectionsOpen && (
-            <button
-              type="button"
-              className="pointer-events-auto mt-auto flex h-12 w-12 shrink-0 items-center justify-center bg-blue-500 text-xl font-bold text-white"
-              onClick={() => setSectionsOpen(false)}
-              aria-expanded="true"
-              aria-label="セクションを閉じる"
-            >
-              {'<'}
-            </button>
-          )}
           </div>
         </aside>
-        {!sectionsOpen && (
-          <button
-            type="button"
-            className="absolute bottom-0 left-0 z-10 flex h-12 w-12 items-center justify-center bg-blue-500 text-xl font-bold text-white"
-            onClick={() => setSectionsOpen(true)}
-            aria-expanded="false"
-            aria-label="セクションを表示する"
-          >
-            {'>'}
-          </button>
-        )}
         <section className={`flex min-h-0 min-w-0 flex-1 flex-col ${aiDragging ? 'pointer-events-none' : ''}`}>
           <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-3">
             {VIEW_OPTIONS.map((option) => {
@@ -654,6 +642,20 @@ const StudentLearningPage = ({ preview = false }) => {
               title={assignmentTitle}
             >
               課題の提出
+            </button>
+            <button
+              type="button"
+              className={`rounded-lg px-4 py-2 text-sm font-medium ${
+                sectionsOpen
+                  ? 'bg-blue-500 text-white'
+                  : 'text-gray-600 hover:bg-gray-100 hover:text-gray-800'
+              }`}
+              onClick={() => setSectionsOpen((open) => !open)}
+              aria-expanded={sectionsOpen}
+              aria-pressed={sectionsOpen}
+              title={sectionsOpen ? 'セクションメニューを閉じる' : 'セクションメニューを開く'}
+            >
+              メニュー
             </button>
           </div>
           <div className="min-h-0 flex-1 p-4">

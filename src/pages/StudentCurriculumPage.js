@@ -85,6 +85,7 @@ const StudentCurriculumPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [openingLessonId, setOpeningLessonId] = useState(null);
+  const [openingSectionIndex, setOpeningSectionIndex] = useState(null);
   const [examListOpen, setExamListOpen] = useState(false);
   const [examDetailOpen, setExamDetailOpen] = useState(false);
   const [examLesson, setExamLesson] = useState(null);
@@ -209,8 +210,9 @@ const StudentCurriculumPage = () => {
     };
   }, [lessons]);
 
-  const openLesson = async (lesson) => {
+  const openLesson = async (lesson, sectionIndex = null) => {
     setOpeningLessonId(lesson.id);
+    setOpeningSectionIndex(sectionIndex);
     try {
       if (lesson.progressStatus !== 'completed' && currentUser?.id) {
         await fetch(`${API_BASE_URL}/api/learning/progress/lesson`, {
@@ -226,7 +228,14 @@ const StudentCurriculumPage = () => {
     } catch (updateError) {
       console.warn('進捗の更新に失敗しました（遷移は継続）:', updateError);
     }
-    navigate(`/student/enhanced-learning?course=${courseId}&lesson=${lesson.id}`);
+    const params = new URLSearchParams({
+      course: String(courseId),
+      lesson: String(lesson.id),
+    });
+    if (Number.isInteger(sectionIndex) && sectionIndex >= 0) {
+      params.set('section', String(sectionIndex));
+    }
+    navigate(`/student/enhanced-learning?${params.toString()}`);
   };
 
   const openExamResults = (lesson) => {
@@ -389,13 +398,30 @@ const StudentCurriculumPage = () => {
                         ? `最後に開いた日 ${formatJapanDate(lesson.last_accessed_at)}`
                         : '',
                     ].filter(Boolean);
+                    const openLabel = actionLabel(lesson.progressStatus, isResume);
                     return (
-                      <li key={lesson.id} className="rounded-xl border border-gray-200 bg-gray-100 p-4 sm:p-5">
+                      <li
+                        key={lesson.id}
+                        className={`rounded-xl border p-4 sm:p-5 ${
+                          isResume
+                            ? 'border-blue-600 bg-blue-100'
+                            : 'border-gray-200 bg-gray-100'
+                        }`}
+                      >
                         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="font-semibold text-gray-800">
-                                {lesson.number}. {lesson.title}
+                                <button
+                                  type="button"
+                                  className="text-left hover:underline disabled:opacity-60"
+                                  disabled={openingLessonId === lesson.id}
+                                  onClick={() => openLesson(lesson)}
+                                >
+                                  {openingLessonId === lesson.id && openingSectionIndex === null
+                                    ? '移動しています...'
+                                    : `${lesson.number}. ${lesson.title}`}
+                                </button>
                               </h3>
                               <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${lesson.statusClassName}`}>
                                 {lesson.statusLabel}
@@ -413,16 +439,16 @@ const StudentCurriculumPage = () => {
                             )}
                           </div>
                           <div className="flex shrink-0 flex-wrap gap-2 self-start">
-                            <button
-                              type="button"
-                              className="px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-60"
-                              disabled={openingLessonId === lesson.id}
-                              onClick={() => openLesson(lesson)}
-                            >
-                              {openingLessonId === lesson.id
-                                ? '移動しています...'
-                                : actionLabel(lesson.progressStatus, isResume)}
-                            </button>
+                            {openLabel !== '続きを受講' && (
+                              <button
+                                type="button"
+                                className="px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg text-sm font-medium disabled:opacity-60"
+                                disabled={openingLessonId === lesson.id}
+                                onClick={() => openLesson(lesson)}
+                              >
+                                {openingLessonId === lesson.id ? '移動しています...' : openLabel}
+                              </button>
+                            )}
                             <button
                               type="button"
                               className={`rounded-lg border px-4 py-2 text-sm font-medium ${
@@ -460,16 +486,27 @@ const StudentCurriculumPage = () => {
                         )}
                         {lesson.sections.length > 0 ? (
                           <ol className="mt-3 ml-5 list-decimal space-y-2 text-sm text-gray-800 marker:text-gray-400">
-                            {lesson.sections.map((section) => (
-                              <li key={section.id} className="rounded-lg bg-white px-3 py-2">
-                                <span>{section.label}</span>
-                                {section.isResume && (
-                                  <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-800">
-                                    前回の位置
-                                  </span>
-                                )}
-                              </li>
-                            ))}
+                            {lesson.sections.map((section, sectionIndex) => {
+                              const openingSection = openingLessonId === lesson.id
+                                && openingSectionIndex === sectionIndex;
+                              return (
+                                <li key={section.id} className="rounded-lg bg-white px-3 py-2">
+                                  <button
+                                    type="button"
+                                    className="text-left hover:underline disabled:opacity-60"
+                                    disabled={openingLessonId === lesson.id}
+                                    onClick={() => openLesson(lesson, sectionIndex)}
+                                  >
+                                    {openingSection ? '移動しています...' : section.label}
+                                  </button>
+                                  {section.isResume && (
+                                    <span className="ml-2 px-2 py-0.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-800">
+                                      前回の位置
+                                    </span>
+                                  )}
+                                </li>
+                              );
+                            })}
                           </ol>
                         ) : (
                           <p className="mt-3 ml-4 text-sm text-gray-500 sm:ml-8">セクションはありません。</p>
