@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAdminGuard } from '../utils/hooks/useAuthGuard';
 import AdminHeader from '../components/AdminHeader';
 import AdminManagement from '../components/AdminManagement';
+import AIUsageManagement, { AIConversationDetail } from '../components/AIUsageManagement';
 import SSOManagement from '../components/SSOManagement';
 import AdminSsoGuidePage from './admin/AdminSsoGuidePage';
 
@@ -50,5 +51,21 @@ export const AdminSsoPage = () => (
 export const AdminSsoGuideRoute = () => (
   <AdminSectionPage>
     <AdminSsoGuidePage />
+  </AdminSectionPage>
+);
+
+export const AdminAiUsagePage = () => (
+  <AdminSectionPage>
+    <div className="mx-auto max-w-7xl p-6">
+      <AIUsageManagement />
+    </div>
+  </AdminSectionPage>
+);
+
+export const AdminAiConversationDetailPage = () => (
+  <AdminSectionPage>
+    <div className="mx-auto max-w-7xl p-6">
+      <AIConversationDetail />
+    </div>
   </AdminSectionPage>
 );

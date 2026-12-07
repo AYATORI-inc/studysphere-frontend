@@ -1,7 +1,33 @@
 import React, { useState, useEffect } from 'react';
-import { apiGet, apiPost } from '../../utils/api';
+import { apiGet, apiPost, getSatelliteUsers } from '../../utils/api';
 import { getCurrentUserSatelliteId } from '../../utils/locationUtils';
+import { isExpired } from '../../utils/dateUtils';
 import { useAuth } from '../contexts/AuthContext';
+
+const formatTempPasswordExpiry = (expiryTime) => {
+  if (!expiryTime) return '-';
+  try {
+    return new Date(expiryTime).toLocaleString('ja-JP', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Tokyo',
+    });
+  } catch (error) {
+    return expiryTime;
+  }
+};
+
+const normalizeIssuedUser = (row) => ({
+  id: row.id || row.user_id,
+  name: row.name || row.user_name || '-',
+  loginCode: row.login_code || row.loginCode || row.username || '',
+  tempPassword: row.temp_password || row.tempPassword || '',
+  expiresAt: row.expires_at || row.expiresAt || null,
+  instructorName: row.instructor_name || row.instructorName || '',
+});
 
 const TodayActiveModal = ({ 
   isOpen, 
@@ -14,6 +40,8 @@ const TodayActiveModal = ({
   const { currentUser } = useAuth();
   // 基本状態管理
   const [tempPasswordUsers, setTempPasswordUsers] = useState([]);
+  const [issuedUsers, setIssuedUsers] = useState([]);
+  const [issuedLoading, setIssuedLoading] = useState(false);
   const [instructors, setInstructors] = useState([]);
   const [selectedInstructors, setSelectedInstructors] = useState([]);
   const [expiryTime, setExpiryTime] = useState('');
@@ -110,8 +138,11 @@ const TodayActiveModal = ({
         alert('指導員一覧の取得に失敗しました: ' + (instructorResponse.message || '不明なエラー'));
       }
       
-      // 一時パスワード対象利用者を取得
-      await fetchTempPasswordUsers();
+      // 一時パスワード対象利用者と発行済み一覧を取得
+      await Promise.all([
+        fetchTempPasswordUsers(),
+        fetchIssuedUsers(),
+      ]);
       
     } catch (error) {
       console.error('一時パスワード機能初期化エラー:', error);
@@ -121,50 +152,85 @@ const TodayActiveModal = ({
     }
   };
 
+  const resolveSatelliteId = () => {
+    let currentSatelliteId = getCurrentUserSatelliteId(currentUser);
+    if (!currentSatelliteId) {
+      try {
+        const sessionSelectedSatellite = sessionStorage.getItem('selectedSatellite');
+        if (sessionSelectedSatellite) {
+          const satelliteData = JSON.parse(sessionSelectedSatellite);
+          if (satelliteData?.id) {
+            currentSatelliteId = parseInt(satelliteData.id, 10);
+          }
+        }
+      } catch (error) {
+        console.error('セッションストレージからの拠点ID取得エラー:', error);
+      }
+    }
+    if (!currentSatelliteId && currentUser?.satellite_ids) {
+      try {
+        let satelliteIds = currentUser.satellite_ids;
+        if (typeof satelliteIds === 'string') {
+          satelliteIds = JSON.parse(satelliteIds);
+        }
+        if (Array.isArray(satelliteIds) && satelliteIds.length > 0) {
+          currentSatelliteId = parseInt(satelliteIds[0], 10);
+        }
+      } catch (error) {
+        console.error('ユーザーの所属拠点からの取得エラー:', error);
+      }
+    }
+    return currentSatelliteId || null;
+  };
+
+  const fetchIssuedUsers = async () => {
+    const currentSatelliteId = resolveSatelliteId();
+    if (!currentSatelliteId) {
+      setIssuedUsers([]);
+      return;
+    }
+
+    try {
+      setIssuedLoading(true);
+
+      try {
+        const listResponse = await apiGet(`/api/temp-passwords/list?satellite_id=${currentSatelliteId}`);
+        if (listResponse?.success && Array.isArray(listResponse.data)) {
+          const rows = listResponse.data
+            .map(normalizeIssuedUser)
+            .filter((user) => user.id && user.tempPassword);
+          if (rows.length > 0 || listResponse.data.length === 0) {
+            setIssuedUsers(rows);
+            return;
+          }
+        }
+      } catch (listError) {
+        console.warn('一時パスワード一覧APIの取得に失敗したため、利用者一覧から取得します:', listError);
+      }
+
+      const usersResponse = await getSatelliteUsers(currentSatelliteId);
+      const rows = (usersResponse?.success && Array.isArray(usersResponse.data) ? usersResponse.data : [])
+        .filter((user) => user.role === 1 && user.temp_password)
+        .map(normalizeIssuedUser);
+      setIssuedUsers(rows);
+    } catch (error) {
+      console.error('発行済み一時パスワード一覧の取得エラー:', error);
+      setIssuedUsers([]);
+    } finally {
+      setIssuedLoading(false);
+    }
+  };
+
   // 一時パスワード対象利用者を取得
   const fetchTempPasswordUsers = async () => {
     try {
       const params = new URLSearchParams();
       
       // 現在選択中の拠点IDを取得して追加
-      let currentSatelliteId = getCurrentUserSatelliteId(currentUser);
+      let currentSatelliteId = resolveSatelliteId();
       console.log('=== TodayActiveModal fetchTempPasswordUsers デバッグ ===');
       console.log('currentUser:', currentUser);
-      console.log('currentSatelliteId (初回取得):', currentSatelliteId);
-      
-      // 拠点IDが取得できない場合、セッションストレージから直接取得を試みる
-      if (!currentSatelliteId) {
-        try {
-          const sessionSelectedSatellite = sessionStorage.getItem('selectedSatellite');
-          if (sessionSelectedSatellite) {
-            const satelliteData = JSON.parse(sessionSelectedSatellite);
-            if (satelliteData && satelliteData.id) {
-              currentSatelliteId = parseInt(satelliteData.id);
-              console.log('セッションストレージから拠点IDを取得:', currentSatelliteId);
-            }
-          }
-        } catch (error) {
-          console.error('セッションストレージからの拠点ID取得エラー:', error);
-        }
-      }
-      
-      // まだ取得できていない場合、ユーザーの所属拠点から最初の拠点を使用
-      if (!currentSatelliteId && currentUser && currentUser.satellite_ids) {
-        try {
-          let satelliteIds = currentUser.satellite_ids;
-          if (typeof satelliteIds === 'string') {
-            satelliteIds = JSON.parse(satelliteIds);
-          }
-          if (Array.isArray(satelliteIds) && satelliteIds.length > 0) {
-            currentSatelliteId = parseInt(satelliteIds[0]);
-            console.log('ユーザーの所属拠点から最初の拠点IDを使用:', currentSatelliteId);
-          }
-        } catch (error) {
-          console.error('ユーザーの所属拠点からの取得エラー:', error);
-        }
-      }
-      
-      console.log('最終的なcurrentSatelliteId:', currentSatelliteId);
+      console.log('currentSatelliteId:', currentSatelliteId);
       console.log('selectedInstructors:', selectedInstructors);
       
       if (currentSatelliteId) {
@@ -254,7 +320,10 @@ const TodayActiveModal = ({
           setExpiryTimeError('');
           setAnnouncementTitle('');
           setAnnouncementMessage('');
-          await fetchTempPasswordUsers();
+          await Promise.all([
+            fetchTempPasswordUsers(),
+            fetchIssuedUsers(),
+          ]);
         } else {
           handleClose();
         }
@@ -351,6 +420,68 @@ const TodayActiveModal = ({
                       </div>
                     )))
                     }
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg bg-white p-6 shadow">
+                <div className="mb-4 flex items-end justify-between gap-3">
+                  <div>
+                    <h4 className="text-lg font-semibold text-gray-900">発行済みの利用者</h4>
+                    <p className="mt-1 text-sm text-gray-600">
+                      すでに一時パスワードがある利用者です。ログインコードで誰か確認できます。
+                    </p>
+                  </div>
+                  <span className="text-sm text-gray-500">{issuedUsers.length}名</span>
+                </div>
+
+                {issuedLoading ? (
+                  <div className="py-6 text-center text-sm text-gray-600">読み込み中...</div>
+                ) : issuedUsers.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-gray-300 px-4 py-8 text-center text-sm text-gray-500">
+                    発行済みの一時パスワードはありません
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-gray-200">
+                      <thead className="bg-gray-50">
+                        <tr>
+                          <th className="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500">利用者</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500">ログインコード</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500">一時パスワード</th>
+                          <th className="px-3 py-2 text-left text-xs font-medium uppercase text-gray-500">有効期限</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 bg-white">
+                        {issuedUsers.map((user) => {
+                          const active = user.expiresAt && !isExpired(user.expiresAt);
+                          return (
+                            <tr key={user.id}>
+                              <td className="px-3 py-3">
+                                <div className="text-sm font-medium text-gray-900">{user.name}</div>
+                                {user.instructorName ? (
+                                  <div className="text-xs text-gray-500">担当: {user.instructorName}</div>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-3 font-mono text-sm text-gray-800">
+                                {user.loginCode || '-'}
+                              </td>
+                              <td className="px-3 py-3 font-mono text-sm font-semibold text-indigo-700">
+                                {user.tempPassword || '-'}
+                              </td>
+                              <td className="px-3 py-3 text-sm">
+                                <div className={active ? 'font-medium text-green-700' : 'font-medium text-red-600'}>
+                                  {user.expiresAt ? (active ? '有効' : '期限切れ') : '-'}
+                                </div>
+                                <div className="text-xs text-gray-500">
+                                  {formatTempPasswordExpiry(user.expiresAt)}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </div>

@@ -37,11 +37,13 @@ const StudentLearningPage = ({ preview = false }) => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { currentUser } = useStudentGuard({ allowPreview: preview });
-  const homePath = preview ? '/instructor/course-preview' : '/student/dashboard';
-  const learningPath = preview ? '/instructor/course-preview' : '/student/enhanced-learning';
-  const { logout } = useAuth();
   const courseId = searchParams.get('course');
   const lessonId = searchParams.get('lesson');
+  const homePath = preview
+    ? (courseId ? `/instructor/course-preview?course=${encodeURIComponent(courseId)}` : '/instructor/courses')
+    : '/student/dashboard';
+  const learningPath = preview ? '/instructor/course-preview' : '/student/enhanced-learning';
+  const { logout } = useAuth();
   const [course, setCourse] = useState(null);
   const [lesson, setLesson] = useState(null);
   const [sections, setSections] = useState([]);
@@ -260,7 +262,12 @@ const StudentLearningPage = ({ preview = false }) => {
     const result = await aiAssistant.askQuestion(
       question,
       textContent || selectedSection?.label || '',
-      lesson?.title || ''
+      lesson?.title || '',
+      [],
+      {
+        lessonId: lesson?.id || lessonId,
+        source: 'lesson_assist',
+      }
     );
     const answer = result.success ? result.answer : (result.fallbackAnswer || '回答を取得できませんでした。');
     setAiMessages((current) => [...current, { role: 'ai', text: answer }]);
@@ -488,7 +495,9 @@ const StudentLearningPage = ({ preview = false }) => {
               <button
                 type="button"
                 className="px-3 py-1.5 rounded-lg font-medium text-white bg-white/15 hover:bg-white/25 transition-colors"
-                onClick={preview ? () => navigate('/instructor/dashboard') : handleLogout}
+                onClick={preview
+                  ? () => navigate(courseId ? `/instructor/courses/${courseId}` : '/instructor/courses')
+                  : handleLogout}
                 title={preview ? 'スタッフ画面へ戻る' : 'ログアウト'}
               >
                 {preview ? 'スタッフ画面へ戻る' : 'ログアウト'}

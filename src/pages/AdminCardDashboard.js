@@ -59,6 +59,13 @@ const dashboardGroups = [
         description: '信頼できる連携先と、SSOの監査ログを確認します。',
         path: '/admin/sso',
       },
+      {
+        id: 'ai-usage',
+        icon: '🧠',
+        title: 'AI利用ログ',
+        description: 'AIの呼び出し状況と、学習アシスタントの会話内容を確認します。',
+        path: '/admin/ai-usage',
+      },
     ],
   },
 ];
@@ -167,7 +174,7 @@ const AdminCardDashboard = () => {
                 <h2 className={`mb-4 text-sm font-semibold tracking-wide ${group.titleClass}`}>
                   {group.title}
                 </h2>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {group.cards.map((action) => (
                     <DashboardCard
                       key={action.id}

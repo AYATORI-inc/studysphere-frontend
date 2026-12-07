@@ -8,7 +8,7 @@ class AIAssistantService {
   }
 
   // GPT-4oモデルを使用して質問に回答
-  async askQuestion(question, contextText, lessonTitle, conversationHistory = []) {
+  async askQuestion(question, contextText, lessonTitle, conversationHistory = [], options = {}) {
     try {
       // コンテキストを適切な長さに制限（GPT-4oの制限を考慮）
       const maxContextLength = 40000;
@@ -20,6 +20,32 @@ class AIAssistantService {
       const formattedHistory = this.formatConversationHistory(conversationHistory);
 
       const prompt = this.buildPrompt(question, truncatedContext, lessonTitle);
+      const lessonId = options.lessonId != null && options.lessonId !== ''
+        ? Number(options.lessonId)
+        : null;
+      const source = options.source || 'lesson_assist';
+      const conversationId = options.conversationId != null && options.conversationId !== ''
+        ? Number(options.conversationId)
+        : null;
+
+      const requestBody = {
+        question,
+        context: truncatedContext,
+        lessonTitle,
+        source,
+        model: 'gpt-4o',
+        maxTokens: 2000, // 詳細な説明と例を含めるため増加
+        temperature: 0.6, // 適度な温度で柔軟性と正確性のバランスを取る
+        systemPrompt: this.getSystemPrompt(),
+        conversationHistory: formattedHistory
+      };
+
+      if (Number.isFinite(lessonId) && lessonId > 0) {
+        requestBody.lessonId = lessonId;
+      }
+      if (Number.isFinite(conversationId) && conversationId > 0) {
+        requestBody.conversationId = conversationId;
+      }
       
       const response = await fetch(`${this.baseURL}/api/ai/assist`, {
         method: 'POST',
@@ -27,16 +53,7 @@ class AIAssistantService {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${localStorage.getItem('accessToken')}`,
         },
-        body: JSON.stringify({
-          question,
-          context: truncatedContext,
-          lessonTitle,
-          model: 'gpt-4o',
-          maxTokens: 2000, // 詳細な説明と例を含めるため増加
-          temperature: 0.6, // 適度な温度で柔軟性と正確性のバランスを取る
-          systemPrompt: this.getSystemPrompt(),
-          conversationHistory: formattedHistory
-        })
+        body: JSON.stringify(requestBody)
       });
 
       if (!response.ok) {
@@ -50,6 +67,7 @@ class AIAssistantService {
           success: true,
           answer: data.answer,
           summary: data.summary || '', // 会話履歴用の要約
+          conversationId: data.conversationId || null,
           usage: data.usage
         };
       } else {

@@ -227,6 +227,12 @@ const StudentTable = ({
                 <td className="px-4 py-3">
                   <div className="flex flex-col gap-1">
                     <button
+                      className="w-full px-2 py-1 bg-green-600 text-white rounded text-xs font-medium hover:bg-green-700 transition-all duration-200"
+                      onClick={() => onViewTestResults && onViewTestResults(student)}
+                    >
+                      学習状況
+                    </button>
+                    <button
                       className="w-full px-2 py-1 bg-indigo-600 text-white rounded text-xs font-medium hover:bg-indigo-700 transition-all duration-200"
                       onClick={() => onEditStudent && onEditStudent(student)}
                     >

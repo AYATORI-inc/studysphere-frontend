@@ -52,7 +52,7 @@ const StudentManagementRefactored = ({ onTestApproval, onSubmissionApproval, sho
 
   // 合否確認機能
   const handleViewTestResults = (student) => {
-    navigate(`/instructor/student-detail/${student.id}`);
+    navigate(`/instructor/students/${student.id}/learning`);
   };
 
   // 合格承認機能
@@ -749,7 +749,7 @@ const StudentManagementRefactored = ({ onTestApproval, onSubmissionApproval, sho
                 className="px-4 py-2 bg-white text-gray-800 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"
                 onClick={() => setShowCourseAssignmentModal(true)}
               >
-                学習コース
+                学習コース一括追加・編集
               </button>
               <button
                 className="px-4 py-2 bg-white text-gray-800 border border-gray-300 rounded-lg text-sm font-medium hover:bg-gray-50 transition-colors"

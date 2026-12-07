@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useInstructorGuard } from '../utils/hooks/useAuthGuard';
 import { getCurrentUserSatelliteId } from '../utils/locationUtils';
 import { API_BASE_URL } from '../config/apiConfig';
@@ -262,6 +262,11 @@ const InstructorCoursePreviewPage = () => {
     return <StudentLearningPage preview />;
   }
 
+  // 単独のダッシュボード相当プレビューは使わない
+  if (!courseId && view !== 'catalog') {
+    return <Navigate to="/instructor/courses" replace />;
+  }
+
   if (!currentUser) {
     return (
       <div className="student-shell min-h-screen flex items-center justify-center">
@@ -274,6 +279,9 @@ const InstructorCoursePreviewPage = () => {
   const visibleCourses = needle
     ? courses.filter((course) => (course.searchText || '').includes(needle))
     : courses;
+  const staffBackPath = courseId
+    ? `/instructor/courses/${courseId}`
+    : '/instructor/courses';
 
   return (
     <div className="student-shell min-h-screen bg-gradient-to-br from-blue-50 to-cyan-50 flex flex-col">
@@ -282,7 +290,7 @@ const InstructorCoursePreviewPage = () => {
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-white">
-                <button type="button" className="hover:underline" onClick={() => showView('home')}>
+                <button type="button" className="hover:underline" onClick={() => showView('catalog')}>
                   Study Sphere
                 </button>
               </h1>
@@ -293,7 +301,7 @@ const InstructorCoursePreviewPage = () => {
               <button
                 type="button"
                 className="px-3 py-1.5 rounded-lg font-medium text-white bg-white/15 hover:bg-white/25 transition-colors"
-                onClick={() => navigate('/instructor/dashboard')}
+                onClick={() => navigate(staffBackPath)}
               >
                 スタッフ画面へ戻る
               </button>
@@ -305,17 +313,6 @@ const InstructorCoursePreviewPage = () => {
       <div className="student-nav bg-white shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
           <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className={`px-4 py-2 rounded-lg font-medium ${
-                !courseId && view === 'home'
-                  ? 'bg-blue-500 text-white'
-                  : 'text-gray-600 hover:bg-gray-100'
-              }`}
-              onClick={() => showView('home')}
-            >
-              ダッシュボード
-            </button>
             <button
               type="button"
               className={`px-4 py-2 rounded-lg font-medium ${
@@ -335,25 +332,6 @@ const InstructorCoursePreviewPage = () => {
       <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
         {!satelliteId && (
           <p className="text-red-600">拠点が選択されていません。スタッフ画面で拠点を選んでから開いてください。</p>
-        )}
-        {satelliteId && !courseId && view === 'home' && (
-          <div className="space-y-8">
-            <section className="bg-white rounded-2xl shadow-xl p-6 border border-gray-100">
-              <h2 className="text-2xl font-bold text-gray-800">修了証</h2>
-              <p className="mt-3 text-sm text-gray-600">
-                プレビューでは、個人の修了証は表示しません。利用者の画面では、取得した修了証がここに並びます。
-              </p>
-            </section>
-            <section>
-              <h2 className="text-2xl font-bold text-gray-800 mb-4">拠点で使えるカリキュラム</h2>
-              {loading && courses.length === 0 && <p className="text-gray-500">読み込み中...</p>}
-              {error && <p className="text-red-600">{error}</p>}
-              {!error && courses.length === 0 && !loading && (
-                <p className="text-gray-500">表示できるカリキュラムはありません。</p>
-              )}
-              {courses.length > 0 && <CourseCards courses={courses} onOpen={openCourse} />}
-            </section>
-          </div>
         )}
         {satelliteId && !courseId && view === 'catalog' && (
           <div className="space-y-6">

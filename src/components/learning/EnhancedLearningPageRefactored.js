@@ -1591,7 +1591,11 @@ const EnhancedLearningPageRefactored = () => {
           question,
           currentSectionText,
           lessonData?.title || `レッスン${currentLesson}`,
-          conversationHistory
+          conversationHistory,
+          {
+            lessonId: lessonData?.id || currentLesson,
+            source: 'lesson_assist',
+          }
         );
 
         if (aiResponse.success) {

@@ -37,7 +37,7 @@ const dashboardGroups = [
         id: 'courses',
         icon: '📚',
         title: '学習コース確認',
-        description: '拠点で使える学習コースとレッスンを、利用者の画面で確認します。',
+        description: '拠点で使えるコースを確認し、受講者の追加と削除を行います。',
       },
       {
         id: 'job-connect',
@@ -354,7 +354,7 @@ const TmpDashboard = () => {
           organization: localUser.location?.organization || 'スタディスフィア株式会社',
         }));
       }
-      window.open('/instructor/course-preview', '_blank', 'noopener,noreferrer');
+      navigate('/instructor/courses');
       return;
     }
     if (actionId === 'job-connect') {

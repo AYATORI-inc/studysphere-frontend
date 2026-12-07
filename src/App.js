@@ -5,7 +5,13 @@ import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import AdminDashboard from './pages/AdminDashboard';
 import AdminCardDashboard from './pages/AdminCardDashboard';
-import { AdminAdminsPage, AdminSsoGuideRoute, AdminSsoPage } from './pages/AdminSectionPage';
+import {
+  AdminAdminsPage,
+  AdminAiConversationDetailPage,
+  AdminAiUsagePage,
+  AdminSsoGuideRoute,
+  AdminSsoPage,
+} from './pages/AdminSectionPage';
 import AdminCoursesPage from './pages/admin/AdminCoursesPage';
 import AdminCourseDetailPage from './pages/admin/AdminCourseDetailPage';
 import AdminLessonDetailPage from './pages/admin/AdminLessonDetailPage';
@@ -58,6 +64,9 @@ import MonthlyEvaluationHistoryPage from './pages/MonthlyEvaluationHistoryPage';
 import MonthlyAttendancePage from './pages/MonthlyAttendancePage';
 import HomeSupportRecordsPage from './pages/HomeSupportRecordsPage';
 import InstructorStudentDetail from './pages/InstructorStudentDetail';
+import InstructorStudentLearningStatusPage from './pages/InstructorStudentLearningStatusPage';
+import InstructorCoursesPage from './pages/InstructorCoursesPage';
+import InstructorCourseDetailPage from './pages/InstructorCourseDetailPage';
 import StudentColorModeSync from './components/student/StudentColorModeSync';
 import './App.css';
 
@@ -127,6 +136,8 @@ function App() {
             <Route path="/admin/admins" element={<AdminAdminsPage />} />
             <Route path="/admin/sso/guide" element={<AdminSsoGuideRoute />} />
             <Route path="/admin/sso" element={<AdminSsoPage />} />
+            <Route path="/admin/ai-usage/conversations/:conversationId" element={<AdminAiConversationDetailPage />} />
+            <Route path="/admin/ai-usage" element={<AdminAiUsagePage />} />
             {/* 指導員用ダッシュボード */}
             <Route path="/instructor/dashboard" element={<TmpDashboard />} />
             <Route path="/instructor/course-preview" element={<InstructorCoursePreviewPage />} />
@@ -136,7 +147,10 @@ function App() {
             <Route path="/instructor/location" element={<InstructorLocationPage />} />
             <Route path="/instructor/settings" element={<InstructorSettingsPage />} />
             <Route path="/instructor/temp-password" element={<InstructorTempPasswordPage />} />
+            <Route path="/instructor/students/:studentId/learning" element={<InstructorStudentLearningStatusPage />} />
             <Route path="/instructor/students" element={<InstructorStudentsPage />} />
+            <Route path="/instructor/courses/:courseId" element={<InstructorCourseDetailPage />} />
+            <Route path="/instructor/courses" element={<InstructorCoursesPage />} />
             <Route path="/instructor/voice" element={<InstructorVoicePage />} />
             {/* 在宅支援専用ダッシュボード */}
             <Route path="/instructor/home-support" element={<HomeSupportDashboard />} />
