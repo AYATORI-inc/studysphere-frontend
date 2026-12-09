@@ -66,6 +66,13 @@ const dashboardGroups = [
         description: 'AIの呼び出し状況と、学習アシスタントの会話内容を確認します。',
         path: '/admin/ai-usage',
       },
+      {
+        id: 'ai-kit',
+        icon: '🧩',
+        title: '匿名AIキット',
+        description: '事業所向け匿名AIの配布サイトと、プロンプト／シラバスを管理します。',
+        path: '/admin/ai-kit',
+      },
     ],
   },
 ];

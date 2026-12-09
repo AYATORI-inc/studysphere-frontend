@@ -4,6 +4,7 @@ import { useAdminGuard } from '../utils/hooks/useAuthGuard';
 import AdminHeader from '../components/AdminHeader';
 import AdminManagement from '../components/AdminManagement';
 import AIUsageManagement, { AIConversationDetail } from '../components/AIUsageManagement';
+import AIKitAdminManagement from '../components/AIKitAdminManagement';
 import SSOManagement from '../components/SSOManagement';
 import AdminSsoGuidePage from './admin/AdminSsoGuidePage';
 
@@ -66,6 +67,14 @@ export const AdminAiConversationDetailPage = () => (
   <AdminSectionPage>
     <div className="mx-auto max-w-7xl p-6">
       <AIConversationDetail />
+    </div>
+  </AdminSectionPage>
+);
+
+export const AdminAiKitPage = () => (
+  <AdminSectionPage>
+    <div className="mx-auto max-w-7xl p-6">
+      <AIKitAdminManagement />
     </div>
   </AdminSectionPage>
 );

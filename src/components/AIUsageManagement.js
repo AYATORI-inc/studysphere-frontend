@@ -77,10 +77,14 @@ const getSourceLabel = (source) => {
   return SOURCE_LABELS[source] || source;
 };
 
-const getTodayDateRangeFilters = () => {
-  const today = toJapanDateKey(new Date());
+const getDefaultDateRangeFilters = () => {
+  const now = new Date();
+  const today = toJapanDateKey(now);
+  const oneMonthAgo = new Date(now);
+  oneMonthAgo.setMonth(oneMonthAgo.getMonth() - 1);
+  const fromDate = toJapanDateKey(oneMonthAgo);
   return {
-    from: today ? `${today}T00:00` : '',
+    from: fromDate ? `${fromDate}T00:00` : '',
     to: today ? `${today}T23:59` : '',
   };
 };
@@ -89,14 +93,14 @@ const createDefaultUsageFilters = () => ({
   userId: '',
   feature: '',
   source: '',
-  ...getTodayDateRangeFilters(),
+  ...getDefaultDateRangeFilters(),
 });
 
 const createDefaultConversationFilters = () => ({
   userId: '',
   lessonId: '',
   source: '',
-  ...getTodayDateRangeFilters(),
+  ...getDefaultDateRangeFilters(),
 });
 
 const FilterActions = ({ onApply, onReset }) => (

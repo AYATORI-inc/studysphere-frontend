@@ -8,6 +8,7 @@ import AdminCardDashboard from './pages/AdminCardDashboard';
 import {
   AdminAdminsPage,
   AdminAiConversationDetailPage,
+  AdminAiKitPage,
   AdminAiUsagePage,
   AdminSsoGuideRoute,
   AdminSsoPage,
@@ -138,6 +139,7 @@ function App() {
             <Route path="/admin/sso" element={<AdminSsoPage />} />
             <Route path="/admin/ai-usage/conversations/:conversationId" element={<AdminAiConversationDetailPage />} />
             <Route path="/admin/ai-usage" element={<AdminAiUsagePage />} />
+            <Route path="/admin/ai-kit" element={<AdminAiKitPage />} />
             {/* 指導員用ダッシュボード */}
             <Route path="/instructor/dashboard" element={<TmpDashboard />} />
             <Route path="/instructor/course-preview" element={<InstructorCoursePreviewPage />} />
